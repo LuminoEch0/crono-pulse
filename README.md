@@ -1,80 +1,93 @@
-# ChronosPulse — Time-Budgeted Task & Quota Tracker
+# ChronosPulse
 
-Budget your time. Hit your pulse.
+**A time-budgeting and productivity application built around recurring goals rather than one-off task lists.**
 
-ChronosPulse is a goal-oriented productivity app where you track **recurring time budgets** instead of checklists. Set a daily or weekly minute quota (e.g. *2 hours/day of coursework*, *5 hours/week of project research*), log time in chunks or with a live session timer, and watch every minute deduct from your remaining quota — with full history, streaks and analytics.
+ChronosPulse lets users set daily or weekly time targets, record time against each goal, and monitor progress through a dashboard, history and analytics. Time can be entered manually or captured with a live session timer.
 
-Built with **React (Vite) · Tailwind CSS · lucide-react · Supabase**. Ships as a single drop-in `src/App.jsx` (plus optional PWA assets), is fully responsive with a mobile-first design, and works as an installable PWA.
+## Features
 
----
+- **Recurring time budgets:** create daily and weekly goals with a target duration in minutes.
+- **Progress tracking:** see logged and remaining time, progress rings and quota status.
+- **Flexible time logging:** use quick-add intervals or enter a custom amount of time.
+- **Live session timer:** start, pause, resume and stop a timer against a budget. An active session is saved locally so it can be recovered after a page reload.
+- **Dashboard:** view daily progress, remaining time, completed budgets, streak information and activity summaries.
+- **History:** browse time entries by day and budget, and remove entries with the current-period total adjusted accordingly.
+- **Analytics:** view daily, weekly and all-time summaries, a 14-day activity chart and per-budget performance.
+- **Personalisation:** dark/light theme, JSON export, reset controls and installable PWA support.
+- **Two operating modes:** Supabase-backed cloud accounts or a local demo mode that does not require an account.
 
-## 1. Quick start (Vite)
+## Screens and application flow
 
-```bash
-# 1. Scaffold a React + Vite project
-npm create vite@latest chronospulse -- --template react
-cd chronospulse
+The app uses a storage adapter so the main budgeting experience can work in either mode:
 
-# 2. Install dependencies
-npm install
-npm install lucide-react @supabase/supabase-js
-npm install -D tailwindcss @tailwindcss/vite
-
-# 3. Enable the Tailwind vite plugin in vite.config.js:
-#    import tailwindcss from '@tailwindcss/vite'
-#    export default defineConfig({ plugins: [react(), tailwindcss()] })
-
-# 4. Replace src/App.jsx with the App.jsx from this kit
-
-# 5. Replace the contents of src/index.css with the two lines below
-#    (and make sure src/main.jsx still imports './index.css'):
-#
-#      @import "tailwindcss";
-#      @custom-variant dark (&:where(.dark, .dark *));
-
-# 6. Add the PWA files (optional but recommended):
-#    copy everything from public/ in this kit into your project's public/ folder
-
-# 7. Create .env.local (see section 2), then:
-npm run dev
+```text
+                    ChronosPulse (React)
+                            │
+                  Budget and timer logic
+                            │
+                    Storage adapter
+                     /           \
+              Demo mode        Cloud mode
+                 │                 │
+          Browser storage     Supabase Auth
+          (localStorage)           │
+                              PostgreSQL
+                          tasks + optional
+                             time_logs
+                                  │
+                           Realtime updates
 ```
 
-> No Supabase credentials yet? The app detects that and offers a fully functional
-> **Demo Mode** (data stays on the device) plus an in-app setup guide with all SQL.
+In demo mode, data remains in the browser on the current device. In cloud mode, Supabase Auth identifies the user and Row Level Security policies restrict access to that user's records.
 
-## 2. Wire up Supabase (environment variables)
+## Technology stack
 
-Create a **`.env.local`** file in your project root:
+- React 19
+- Vite 8
+- Tailwind CSS 4
+- Supabase JavaScript client (authentication, PostgreSQL access and Realtime)
+- lucide-react
+- Browser Local Storage
+- Progressive Web App manifest and service worker
+
+## Run locally
+
+### Prerequisites
+
+- Node.js and npm
+- A Supabase project for cloud mode (optional; demo mode works without one)
+
+### 1. Install dependencies
+
+Clone the repository and run:
 
 ```bash
+npm install
+```
+
+### 2. Configure Supabase (optional)
+
+Create a `.env.local` file in the repository root:
+
+```dotenv
 VITE_SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
 VITE_SUPABASE_ANON_KEY=YOUR-SUPABASE-ANON-KEY
 ```
 
-Find both values in the Supabase Dashboard under **Project Settings → API**
-(`Project URL` and `anon / public` key). Restart the dev server after creating
-the file — Vite only reads `.env.local` at startup.
+The application resolves its configuration from Vite environment variables. It also supports `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` when used in a compatible Next.js environment, plus a `window.chronospulseConfig` runtime override.
 
-**Deploying?** Set the same two variables in your host's dashboard:
-- **Vercel:** Project Settings → Environment Variables
-- **Netlify:** Site Settings → Environment Variables
-- **Cloudflare Pages:** Settings → Environment variables
+The Supabase anon key is intended for use in client applications; it must be paired with correctly configured Row Level Security policies. Never put a Supabase service-role key in browser code.
 
-The app also supports `window.chronospulseConfig = { supabaseUrl, supabaseAnonKey }`
-as a runtime override, and reads `NEXT_PUBLIC_SUPABASE_URL` /
-`NEXT_PUBLIC_SUPABASE_ANON_KEY` when dropped into a Next.js project.
+### 3. Create the database schema
 
-## 3. Database setup (fixed schema)
-
-Run this in the Supabase **SQL Editor**. It creates the exact required `tasks`
-table with row-level security so every user only sees their own budgets:
+In the Supabase SQL Editor, create the required `tasks` table and enable Row Level Security:
 
 ```sql
 create table if not exists public.tasks (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
   title text not null,
-  cadence text not null check (cadence in ('daily','weekly')),
+  cadence text not null check (cadence in ('daily', 'weekly')),
   target_minutes integer not null default 60,
   logged_minutes integer not null default 0,
   created_at timestamptz not null default now()
@@ -88,12 +101,11 @@ create policy "Users manage their own tasks"
   with check (auth.uid() = user_id);
 ```
 
-Then enable **Email auth** under Authentication → Providers (enabled by default).
+Enable the Email provider under **Authentication → Providers** in Supabase.
 
-### Optional — cloud-synced history & realtime analytics
+#### Optional: cloud-synced time history
 
-The app works with the `tasks` table alone (history is then stored per-device).
-For **cross-device history + realtime sync**, also run:
+The app can use an additional `time_logs` table for cross-device history and analytics. Without this table, the app keeps history locally on the device.
 
 ```sql
 create table if not exists public.time_logs (
@@ -112,58 +124,57 @@ create policy "Users manage their own logs"
   with check (auth.uid() = user_id);
 ```
 
-For live cross-device updates, additionally enable both tables in
-**Database → Publications → supabase_realtime**. The app probes for
-`time_logs` automatically and switches to cloud history when it exists.
+For live cross-device updates, add both tables to the `supabase_realtime` publication in the Supabase dashboard. ChronosPulse detects whether `time_logs` is available and uses cloud history when configured.
 
-## 4. How the quota logic works
+### 4. Start the development server
 
-- Each budget has a `cadence` (daily/weekly) and `target_minutes`.
-- Logging time increments `logged_minutes`; the ring, remaining time and
-  hero card update instantly (optimistic, with Undo).
-- **Daily budgets reset at local midnight, weekly budgets on Monday 00:00.**
-  The app detects the period change on load / focus and zeroes
-  `logged_minutes` for the new period (self-healing from logs when available).
-- Hitting 100% celebrates; going over shows an amber "over quota" badge.
-- A **live session timer** (survives reloads) logs its elapsed time on stop.
-
-## 5. Feature tour
-
-| Area | Highlights |
-| --- | --- |
-| Auth | Supabase email sign-in / sign-up, password visibility toggle, friendly error mapping, email-confirmation flow |
-| Budgets | Daily/weekly cards, progress rings, quick-log chips (+15m/+30m/+1h), custom amounts, live timer per budget |
-| Dashboard | "Today" hero with hourly pulse chart, remaining totals, budgets-met counter, streak flame |
-| History | Per-day grouping, per-budget filters, delete entries (auto-adjusts quota if in current period) |
-| Analytics | Today/week/all-time stats, 14-day bar chart, per-budget performance bars, insight chips |
-| Settings | Dark/light theme (persisted), PWA install button, JSON export, reset-all / delete-all with confirmation |
-| PWA | manifest + icons (incl. maskable), service worker (production builds), offline shell, home-screen install |
-| Extras | Realtime cloud sync (Supabase channels), demo mode with sample data, undo toasts, skeleton loaders, empty states |
-
-## 6. Kit contents
-
-```
-chronospulse/
-├── src/App.jsx                 ← the complete app (drop-in)
-├── public/manifest.webmanifest
-├── public/sw.js                ← service worker (auto-registered in prod builds)
-├── public/icon.svg             ← favicon
-├── public/icon-192.png / icon-512.png
-├── public/icon-maskable-192.png / icon-maskable-512.png
-├── public/apple-touch-icon.png
-└── README.md
+```bash
+npm run dev
 ```
 
-## 7. Notes
+Open the local URL printed by Vite. Without Supabase configuration, choose **Explore in demo mode** to use the app with local sample data.
 
-- **Tech constraints honored:** the `tasks` schema is used exactly as specified
-  (`id, user_id, title, cadence, target_minutes, logged_minutes, created_at`).
-  The optional `time_logs` table is purely additive for history/analytics.
-- The service worker only registers in production builds (`import.meta.env.PROD`),
-  so `npm run dev` never serves stale caches.
-- Deleting a history entry only reduces the current-period quota if the entry
-  falls inside the current period.
-- Demo mode stores everything under `cp_*` localStorage keys; signing out of
-  the demo returns you to the setup screen and keeps the data.
+## How time budgets work
 
-Budget your time. Hit your pulse.
+Each budget stores a cadence (`daily` or `weekly`), a target in minutes and the amount logged in the current period.
+
+- Daily budgets roll over at local midnight.
+- Weekly budgets roll over on Monday at 00:00 local time.
+- Logging time updates the budget progress immediately; the interface also provides an undo action.
+- The timer records elapsed time when a session is stopped and can restore an in-progress session after reload.
+- Budgets can exceed their target; the interface marks the over-quota state rather than preventing additional logging.
+
+## Build and quality checks
+
+```bash
+npm run lint
+npm run build
+npm run preview
+```
+
+The repository currently defines lint, production-build and preview scripts. It does not include a dedicated automated test script.
+
+## Project structure
+
+```text
+.
+├── public/
+│   ├── manifest.webmanifest
+│   ├── sw.js
+│   ├── icon.svg
+│   └── PWA icons
+├── src/
+│   ├── App.jsx
+│   ├── App.css
+│   ├── index.css
+│   ├── main.jsx
+│   └── assets/
+├── index.html
+├── package.json
+└── vite.config.js
+```
+
+The service worker is registered for production builds. The PWA manifest and icon assets support installation on compatible devices.
+
+---
+*ChronosPulse is a portfolio project exploring recurring time budgets, client-side state, cloud persistence and an installable React application.*
